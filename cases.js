@@ -3,7 +3,7 @@
 // limit — сколько команд может записаться на кейс.
 // ============================================================
 
-const DEFAULT_LIMIT = 20;
+const DEFAULT_LIMIT = Number.parseInt(process.env.CASE_DEFAULT_LIMIT, 10) || 20;
 
 const event = {
   title: "Кейсы хакатона «Агент без границ»",

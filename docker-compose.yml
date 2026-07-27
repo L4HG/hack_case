@@ -1,0 +1,52 @@
+# ============================================================
+# Запуск: cp .env.example .env && отредактировать ADMIN_TOKEN && docker compose up -d
+#
+# app   — приложение, наружу НЕ публикуется, доступно только nginx по внутренней сети
+# nginx — единственный вход, слушает ${NGINX_HTTP_PORT} на хосте, отдаёт gzip
+#
+# TLS терминируется выше по стеку (Cloudflare / внешний балансировщик),
+# поэтому здесь только 80-й порт.
+# ============================================================
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Том смонтирован сюда же; держим значение рядом с volumes, чтобы
+      # рассинхрон между DATA_DIR и точкой монтирования было видно глазами.
+      DATA_DIR: /data
+    volumes:
+      - hack_data:/data
+    # Портов наружу нет намеренно: единственный вход — nginx.
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${NGINX_HTTP_PORT:-80}:80"
+    volumes:
+      # Официальный образ сам прогонит шаблон через envsubst и положит
+      # результат в /etc/nginx/conf.d/default.conf при старте.
+      - ./nginx:/etc/nginx/templates:ro
+    environment:
+      DOMAIN: ${DOMAIN:-hackathon.agenticroadmap.ru}
+      APP_PORT: "3000"
+      # Подставляем ТОЛЬКО эти две переменные, иначе envsubst съест
+      # переменные самого nginx ($host, $remote_addr, $scheme и прочие).
+      NGINX_ENVSUBST_FILTER: "^(DOMAIN|APP_PORT)$$"
+
+volumes:
+  hack_data:
