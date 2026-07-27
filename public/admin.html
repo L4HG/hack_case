@@ -72,12 +72,17 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (ch) =>
     ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[ch]));
 
+  // Токен уходит заголовком, а не в query: query-строка оседает в логах прокси,
+  // в истории браузера и в Referer. Исключение — ссылка на CSV, там заголовок не поставить.
+  const authHeaders = () => ({ "x-admin-token": token });
+
   async function load() {
     if (!token) { show("auth"); return; }
-    const r = await fetch("/api/admin/data?token=" + encodeURIComponent(token), { cache:"no-store" });
+    const r = await fetch("/api/admin/data", { cache:"no-store", headers: authHeaders() });
     if (!r.ok) { sessionStorage.removeItem("admtoken"); token=""; show("auth"); return; }
     const { state, signups } = await r.json();
     sessionStorage.setItem("admtoken", token);
+    if (state.adminPollMs) adminPollMs = state.adminPollMs;
     show("main");
 
     document.getElementById("csv-link").href = "/api/export.csv?token=" + encodeURIComponent(token);
@@ -107,7 +112,7 @@
         '<td><button class="del" data-id="' + s.id + '">Удалить</button></td>';
       tr.querySelector(".del").onclick = async (e) => {
         if (!confirm("Удалить запись команды «" + s.team + "»? Место на кейсе освободится.")) return;
-        await fetch("/api/admin/signup/" + s.id + "?token=" + encodeURIComponent(token), { method:"DELETE" });
+        await fetch("/api/admin/signup/" + s.id, { method:"DELETE", headers: authHeaders() });
         load();
       };
       rows.appendChild(tr);
@@ -119,8 +124,18 @@
     document.getElementById("main").classList.toggle("hidden", id!=="main");
   }
 
-  load();
-  setInterval(() => { if (token) load(); }, 10000);
+  // Интервал приезжает с сервера (ADMIN_POLL_INTERVAL_MS); до первого ответа — дефолт.
+  let adminPollMs = 10000;
+  let pollTimer = null;
+  function scheduleNext() {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(async () => {
+      try { if (token) await load(); } catch (e) { /* следующий тик починит */ }
+      scheduleNext();
+    }, adminPollMs);
+  }
+
+  load().finally(scheduleNext);
 </script>
 </body>
 </html>
