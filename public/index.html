@@ -22,6 +22,9 @@
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { scroll-behavior: smooth; }
+/* Авторский display (например, .mine { display: flex }) перебивает браузерное
+   правило для [hidden], поэтому скрытие задаём явно. */
+[hidden] { display: none !important; }
 
 :root {
   --bg:            #080c08;
@@ -36,6 +39,8 @@ html { scroll-behavior: smooth; }
   --lime-rgb:      199,245,74;
   --danger:        #ff5a5a;
   --danger-rgb:    255,90,90;
+  --warn:          #ffc74a;
+  --warn-rgb:      255,199,74;
 
   --font-d: 'Unbounded','SF Pro Display','Helvetica Neue',Arial,sans-serif;
   --font-b: -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
@@ -94,6 +99,44 @@ body::before {
 }
 .stat b { color: var(--text); font-family: var(--font-b); }
 
+/* Переключатель фильтра живёт в том же ряду и выглядит как остальные плашки. */
+.stat-toggle {
+  font-family: var(--font-m); font-size: 12px; color: var(--text-mute);
+  cursor: pointer; transition: border-color .15s, color .15s;
+}
+.stat-toggle:hover { border-color: var(--lime); color: var(--text); }
+.stat-toggle[aria-pressed="true"] {
+  border-color: var(--lime); color: var(--bg); background: var(--lime); font-weight: 700;
+}
+
+/* Баннер «вы записаны» — единственный след записи после закрытия модалки. */
+.mine {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  margin-top: 26px; padding: 14px 18px;
+  background: rgba(var(--lime-rgb),.07); border: 1px solid rgba(var(--lime-rgb),.35);
+  border-radius: 12px;
+}
+.mine-title { font-weight: 600; }
+.mine-title b { color: var(--lime); }
+.mine-note { font-family: var(--font-m); font-size: 11px; color: var(--text-mute); margin-top: 3px; }
+.mine-clear {
+  flex: 0 0 auto; background: none; border: 1px solid var(--border); color: var(--text-mute);
+  border-radius: 8px; padding: 7px 12px; font-family: var(--font-m); font-size: 11px; cursor: pointer;
+}
+.mine-clear:hover { border-color: var(--danger); color: var(--danger); }
+
+/* Бейдж своего кейса на карточке. */
+.badge-mine {
+  font-family: var(--font-m); font-size: 11px; font-weight: 700; letter-spacing: .06em;
+  color: var(--lime); border: 1px solid rgba(var(--lime-rgb),.4); background: rgba(var(--lime-rgb),.08);
+  border-radius: 8px; padding: 8px 10px; text-align: center;
+}
+
+/* Фильтр по наличию мест: скрываем через класс на контейнере, чтобы
+   не пересобирать DOM (см. точечное обновление в render). */
+.filtering .card.full { display: none; }
+.filtering .track.all-full { display: none; }
+
 .track { margin-top: 40px; }
 .track-head {
   display: flex; align-items: center; gap: 12px;
@@ -147,6 +190,24 @@ body::before {
 .meter { height: 5px; border-radius: 3px; background: rgba(0,0,0,.3); overflow: hidden; }
 .meter > div { height: 100%; border-radius: 3px; background: var(--tcolor); transition: width .4s; }
 .meter.full > div { background: var(--danger); }
+
+/* Мест мало — жёлтый; мест нет — красный. Промежуточное состояние важнее всего
+   в пик регистрации, когда решение принимают за секунды. */
+.card.low .meter > div { background: var(--warn); }
+.card.low .slots .s-left { color: var(--warn); }
+
+/* Короткая вспышка, когда место только что заняли. Ради неё и нужно точечное
+   обновление: на пересобираемом каждые 3 секунды DOM анимацию не показать. */
+.card.bump { animation: bump .7s ease-out; }
+@keyframes bump {
+  0%   { box-shadow: inset 0 0 0 0 rgba(var(--lime-rgb),.35); }
+  25%  { box-shadow: inset 0 0 0 3px rgba(var(--lime-rgb),.35); }
+  100% { box-shadow: inset 0 0 0 0 rgba(var(--lime-rgb),0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card.bump { animation: none; }
+  .meter > div { transition: none; }
+}
 .slots {
   display: flex; justify-content: space-between; font-family: var(--font-m); font-size: 11px; color: var(--text-mute);
 }
@@ -234,15 +295,24 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
     <p class="hero-desc" id="ev-subtitle">Загрузка…</p>
   </div>
 
+  <div class="mine" id="mine" hidden>
+    <div class="mine-body">
+      <div class="mine-title" id="mine-title"></div>
+      <div class="mine-note">По данным этого устройства. Если запись сняли организаторы, здесь это не отобразится.</div>
+    </div>
+    <button type="button" class="mine-clear" id="mine-clear">Это не моя запись</button>
+  </div>
+
   <div class="stats">
     <div class="stat">Команд записано: <b id="st-total">0</b></div>
     <div class="stat">Кейсов открыто: <b id="st-open">0</b></div>
     <div class="stat">Обновлено: <b id="st-upd">—</b></div>
+    <button type="button" class="stat stat-toggle" id="filter-open" aria-pressed="false">Только свободные</button>
   </div>
 
   <div id="tracks"></div>
 
-  <footer>Одна команда — один кейс. Статус обновляется каждые 3 секунды.</footer>
+  <footer id="foot">Одна команда — один кейс.</footer>
 </div>
 
 <div class="overlay" id="overlay">
@@ -329,9 +399,34 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
     $("#st-total").textContent = state.totalTeams;
     $("#st-open").textContent = state.cases.filter((c) => !c.full).length + " из " + state.cases.length;
     $("#st-upd").textContent = new Date(state.updatedAt).toLocaleTimeString("ru-RU");
+    if (state.pollMs) {
+      $("#foot").textContent =
+        "Одна команда — один кейс. Статус обновляется каждые " +
+        Math.round(state.pollMs / 1000) + " с.";
+    }
+
+    buildIfNeeded();
+    updateCards();
+    applyFilter();
+    renderMine();
+  }
+
+  // ---- Карточки создаются один раз, дальше обновляются только числа и классы.
+  // Полная пересборка каждые 3 секунды сбрасывала бы выделение текста и фокус,
+  // и не давала бы показать, что счётчик изменился.
+  const cards = new Map();
+  const sections = new Map();
+  let builtKey = "";
+
+  function buildIfNeeded() {
+    const key = state.cases.map((c) => c.id).join(",") + "|" + state.tracks.map((t) => t.id).join(",");
+    if (key === builtKey) return;
 
     const host = $("#tracks");
     host.innerHTML = "";
+    cards.clear();
+    sections.clear();
+
     for (const t of state.tracks) {
       const cs = state.cases.filter((c) => c.track === t.id);
       if (!cs.length) continue;
@@ -340,43 +435,130 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
       sec.style.setProperty("--tcolor", t.color);
       sec.innerHTML =
         '<div class="track-head"><span class="track-num">' + t.num +
-        '</span><span class="track-name">' + t.name + "</span></div>";
+        '</span><span class="track-name">' + escapeHtml(t.name) + "</span></div>";
       const grid = document.createElement("div");
       grid.className = "grid";
-      for (const c of cs) grid.appendChild(card(c, t));
+      for (const c of cs) grid.appendChild(buildCard(c, t));
       sec.appendChild(grid);
       host.appendChild(sec);
+      sections.set(t.id, { el: sec, caseIds: cs.map((c) => c.id) });
+    }
+    builtKey = key;
+  }
+
+  function buildCard(c, t) {
+    const d = document.createElement("div");
+    d.className = "card";
+    d.style.setProperty("--tcolor", t.color);
+    d.innerHTML =
+      '<span class="case-id"></span>' +
+      '<div class="case-title"></div>' +
+      '<div class="case-short"></div>' +
+      '<button type="button" class="case-link">Подробнее →</button>' +
+      '<div class="meter"><div></div></div>' +
+      '<div class="slots"><span>Занято: <b class="s-taken"></b></span>' +
+      '<span class="s-right">Свободно: <b class="s-left"></b></span></div>' +
+      '<div class="badge-mine" hidden>ВАШ КЕЙС</div>' +
+      '<div class="badge-full" hidden>Запись закрыта</div>' +
+      '<button type="button" class="btn">Записаться</button>';
+
+    const nodes = {
+      taken: d.querySelector(".s-taken"),
+      left: d.querySelector(".s-left"),
+      bar: d.querySelector(".meter > div"),
+      meter: d.querySelector(".meter"),
+      badgeMine: d.querySelector(".badge-mine"),
+      badgeFull: d.querySelector(".badge-full"),
+      btn: d.querySelector(".btn"),
+    };
+    d.querySelector(".case-id").textContent = c.id;
+    d.querySelector(".case-title").textContent = c.title;
+    d.querySelector(".case-short").textContent = c.situation;
+
+    // Актуальный объект кейса берём из state в момент клика: карточка живёт
+    // долго, а taken/left/full в замыкании устарели бы через несколько секунд.
+    const current = () => state.cases.find((x) => x.id === c.id) || c;
+    d.querySelector(".case-link").onclick = () => openDetail(current());
+    nodes.btn.onclick = () => openModal(current(), t);
+    d.addEventListener("animationend", () => d.classList.remove("bump"));
+
+    cards.set(c.id, { el: d, nodes, prevTaken: null });
+    return d;
+  }
+
+  function updateCards() {
+    const lowSeats = state.lowSeats || 0;
+    for (const c of state.cases) {
+      const entry = cards.get(c.id);
+      if (!entry) continue;
+      const { el, nodes } = entry;
+
+      const taken = c.taken + " / " + c.limit;
+      if (nodes.taken.textContent !== taken) nodes.taken.textContent = taken;
+      if (nodes.left.textContent !== String(c.left)) nodes.left.textContent = c.left;
+      nodes.bar.style.width = Math.min(100, Math.round((c.taken / c.limit) * 100)) + "%";
+
+      const low = !c.full && c.left > 0 && c.left <= lowSeats;
+      el.classList.toggle("full", !!c.full);
+      el.classList.toggle("low", low);
+      nodes.meter.classList.toggle("full", !!c.full);
+      nodes.badgeFull.hidden = !c.full;
+      nodes.btn.hidden = !!c.full;
+      nodes.badgeMine.hidden = !mine || mine.caseId !== c.id;
+
+      if (entry.prevTaken !== null && c.taken > entry.prevTaken) {
+        el.classList.remove("bump");
+        void el.offsetWidth; // перезапуск анимации, если она уже шла
+        el.classList.add("bump");
+      }
+      entry.prevTaken = c.taken;
     }
   }
 
-  function card(c, t) {
-    const d = document.createElement("div");
-    d.className = "card" + (c.full ? " full" : "");
-    d.style.setProperty("--tcolor", t.color);
-    const pct = Math.min(100, Math.round((c.taken / c.limit) * 100));
-    d.innerHTML =
-      '<span class="case-id">' + c.id + "</span>" +
-      '<div class="case-title">' + escapeHtml(c.title) + "</div>" +
-      '<div class="case-short">' + escapeHtml(c.situation) + "</div>" +
-      '<button type="button" class="case-link">Подробнее →</button>' +
-      '<div class="meter' + (c.full ? " full" : "") + '"><div style="width:' + pct + '%"></div></div>' +
-      '<div class="slots"><span>Занято: <b>' + c.taken + " / " + c.limit +
-      "</b></span><span>Свободно: <b>" + c.left + "</b></span></div>";
-    d.querySelector(".case-link").onclick = () => openDetail(c);
-    if (c.full) {
-      const b = document.createElement("div");
-      b.className = "badge-full";
-      b.textContent = "Запись закрыта";
-      d.appendChild(b);
-    } else {
-      const b = document.createElement("button");
-      b.className = "btn";
-      b.textContent = "Записаться";
-      b.onclick = () => openModal(c, t);
-      d.appendChild(b);
+  // ---- Фильтр «только со свободными местами»
+  const FILTER_KEY = "hack_only_open";
+  let onlyOpen = localStorage.getItem(FILTER_KEY) === "1";
+
+  function applyFilter() {
+    document.body.classList.toggle("filtering", onlyOpen);
+    $("#filter-open").setAttribute("aria-pressed", String(onlyOpen));
+    // Трек, в котором не осталось свободных кейсов, прячем целиком —
+    // иначе остаётся заголовок над пустотой.
+    for (const [, sec] of sections) {
+      const anyOpen = sec.caseIds.some((id) => {
+        const c = state.cases.find((x) => x.id === id);
+        return c && !c.full;
+      });
+      sec.el.classList.toggle("all-full", !anyOpen);
     }
-    return d;
   }
+
+  $("#filter-open").onclick = () => {
+    onlyOpen = !onlyOpen;
+    localStorage.setItem(FILTER_KEY, onlyOpen ? "1" : "0");
+    applyFilter();
+  };
+
+  // ---- Баннер «ваша команда записана»
+  const MINE_KEY = "hack_signup";
+  let mine = null;
+  try { mine = JSON.parse(localStorage.getItem(MINE_KEY) || "null"); } catch (e) { mine = null; }
+
+  function renderMine() {
+    const box = $("#mine");
+    if (!mine) { box.hidden = true; return; }
+    box.hidden = false;
+    $("#mine-title").innerHTML =
+      "Команда <b>" + escapeHtml(mine.team) + "</b> (стол " + escapeHtml(String(mine.table)) +
+      ") записана на кейс <b>" + escapeHtml(mine.caseId) + "</b> — " + escapeHtml(mine.caseTitle);
+  }
+
+  $("#mine-clear").onclick = () => {
+    mine = null;
+    localStorage.removeItem(MINE_KEY);
+    renderMine();
+    if (state) updateCards();
+  };
 
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, (ch) =>
@@ -392,6 +574,8 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
     $("#form").reset();
     updateTeamField();
     $("#overlay").classList.add("open");
+    // Курсор сразу в первое поле — на телефоне это экономит лишний тап.
+    setTimeout(() => $('#form input[name="table"]').focus(), 50);
   }
   function closeModal() { $("#overlay").classList.remove("open"); }
   $("#btn-cancel").onclick = closeModal;
@@ -445,6 +629,14 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
   $("#d-close2").onclick = closeDetail;
   $("#detail-overlay").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeDetail(); });
 
+  // Esc закрывает верхнюю из открытых модалок: подробности открываются поверх,
+  // поэтому их проверяем первыми.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if ($("#detail-overlay").classList.contains("open")) closeDetail();
+    else if ($("#overlay").classList.contains("open")) closeModal();
+  });
+
   $("#form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target;
@@ -465,6 +657,16 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
       });
       const j = await r.json();
       if (r.ok) {
+        // Запоминаем запись на устройстве: иначе подтверждение живёт 1.8 секунды
+        // и после закрытия модалки от него не остаётся следа.
+        mine = {
+          caseId: selectedCase.id,
+          caseTitle: j.caseTitle,
+          team: j.team,
+          table: Number.parseInt(f.table.value, 10),
+        };
+        try { localStorage.setItem(MINE_KEY, JSON.stringify(mine)); } catch (e) { /* приватный режим */ }
+        renderMine();
         msg.className = "msg ok";
         msg.textContent = "Готово! Команда записана на кейс «" + j.caseTitle + "».";
         setTimeout(closeModal, 1800);
@@ -487,9 +689,16 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
   let pollTimer = null;
   function scheduleNext() {
     clearTimeout(pollTimer);
+    if (document.hidden) return; // на скрытой вкладке не опрашиваем
     pollTimer = setTimeout(tick, (state && state.pollMs) || DEFAULT_POLL_MS);
   }
   async function tick() { await load(); scheduleNext(); }
+
+  document.addEventListener("visibilitychange", () => {
+    // Возврат к вкладке — сразу свежие данные, а не ожидание следующего тика.
+    if (!document.hidden) load().then(scheduleNext);
+    else clearTimeout(pollTimer);
+  });
 
   load().then(scheduleNext);
   loadTeams();

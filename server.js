@@ -39,6 +39,7 @@ const BODY_LIMIT = str("BODY_LIMIT", "10kb");
 const STATIC_MAX_AGE = str("STATIC_MAX_AGE", "1m");
 const POLL_INTERVAL_MS = num("POLL_INTERVAL_MS", 3000);
 const ADMIN_POLL_INTERVAL_MS = num("ADMIN_POLL_INTERVAL_MS", 10000);
+const LOW_SEATS_THRESHOLD = num("LOW_SEATS_THRESHOLD", 3);
 const TRUST_PROXY = parseTrustProxy(str("TRUST_PROXY", "1"));
 const RATE_LIMIT_WINDOW_MS = num("RATE_LIMIT_WINDOW_MS", 60000);
 const RATE_LIMIT_MAX = num("RATE_LIMIT_MAX", 10);
@@ -106,6 +107,8 @@ function publicState() {
     pollMs: POLL_INTERVAL_MS,
     adminPollMs: ADMIN_POLL_INTERVAL_MS,
     maxTable: MAX_TABLE,
+    // С какого числа свободных мест кейс подсвечивается как «мест мало».
+    lowSeats: LOW_SEATS_THRESHOLD,
     updatedAt: new Date().toISOString(),
   };
 }
