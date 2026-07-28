@@ -333,10 +333,6 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
         <label>Капитан (ФИО)</label>
         <input name="captain" maxlength="100" required placeholder="Иванов Иван" />
       </div>
-      <div class="field">
-        <label>Контакт (Telegram или e-mail)</label>
-        <input name="contact" maxlength="150" required placeholder="@username или mail@example.com" />
-      </div>
       <div class="msg" id="msg"></div>
       <div class="mrow">
         <button type="button" class="btn-ghost" id="btn-cancel">Отмена</button>
@@ -409,6 +405,7 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
     updateCards();
     applyFilter();
     renderMine();
+    refreshOpenModals();
   }
 
   // ---- Карточки создаются один раз, дальше обновляются только числа и классы.
@@ -565,19 +562,56 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   }
 
-  let selectedCase = null;
+  // Модалка живёт дольше одного опроса, поэтому запоминаем id кейса, а не его снимок:
+  // taken/left/full в снимке устареют через несколько секунд, как и в карточке.
+  let selectedCaseId = null;
+  let detailCaseId = null;
+  let signupDone = false;
+  const caseFromState = (id) => (state ? state.cases.find((x) => x.id === id) : null);
+
+  const CASE_FULL_MSG = "Мест на этот кейс больше нет. Выберите другой.";
+
+  // Кейс может заполниться и пока участник читает описание, и пока он заполняет форму.
+  // Состояние «запись закрыта» одно на оба входа: превентивный (открытие модалки на
+  // заполненном кейсе) и реактивный (кейс заполнился при открытой модалке).
+  function renderSignupForm(c) {
+    const closed = !!c.full;
+    const form = $("#form");
+    const cancel = $("#btn-cancel");
+    // Кнопку отмены не блокируем — иначе из закрытой формы некуда деться.
+    for (const el of form.elements) if (el !== cancel) el.disabled = closed;
+    cancel.textContent = closed ? "Выбрать другой кейс" : "Отмена";
+
+    const msg = $("#msg");
+    if (closed) {
+      msg.className = "msg err";
+      msg.textContent = CASE_FULL_MSG;
+    } else if (msg.textContent === CASE_FULL_MSG) {
+      // Место освободилось (организатор удалил запись) — снимаем блокировку.
+      msg.className = "msg";
+      msg.textContent = "";
+    }
+  }
+
   function openModal(c, t) {
-    selectedCase = c;
+    selectedCaseId = c.id;
+    signupDone = false;
     $("#signup-modal").style.setProperty("--tcolor", t ? t.color : "#c7f54a");
     $("#m-case").textContent = c.id + " · " + c.title;
     $("#msg").className = "msg";
+    $("#msg").textContent = "";
     $("#form").reset();
     updateTeamField();
+    renderSignupForm(c);
     $("#overlay").classList.add("open");
+    if (c.full) return; // в заблокированное поле фокус не ставим
     // Курсор сразу в первое поле — на телефоне это экономит лишний тап.
     setTimeout(() => $('#form input[name="table"]').focus(), 50);
   }
-  function closeModal() { $("#overlay").classList.remove("open"); }
+  function closeModal() {
+    selectedCaseId = null;
+    $("#overlay").classList.remove("open");
+  }
   $("#btn-cancel").onclick = closeModal;
   $("#overlay").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeModal(); });
 
@@ -607,27 +641,55 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
   }
   $("#form").table.addEventListener("input", updateTeamField);
 
+  // Числа мест и кнопка записи перерисовываются и на открытии, и на каждом опросе.
+  function renderDetail(c) {
+    $("#d-slots").textContent =
+      "Занято " + c.taken + " из " + c.limit + " · Свободно: " + c.left + (c.full ? " · запись закрыта" : "");
+    $("#d-signup").style.display = c.full ? "none" : "block";
+  }
+
   function openDetail(c) {
+    detailCaseId = c.id;
     const t = state.tracks.find((x) => x.id === c.track);
     $("#detail-modal").style.setProperty("--tcolor", t ? t.color : "#c7f54a");
     $("#d-id").textContent = c.id;
     $("#d-id").style.color = t ? t.color : "#c7f54a";
     $("#d-title").textContent = c.title;
-    $("#d-slots").textContent =
-      "Занято " + c.taken + " из " + c.limit + " · Свободно: " + c.left + (c.full ? " · запись закрыта" : "");
     $("#d-situation").textContent = c.situation;
     $("#d-task").textContent = c.task;
     $("#d-gets").textContent = c.gets;
     $("#d-deliver").textContent = c.deliver;
-    const signupBtn = $("#d-signup");
-    signupBtn.style.display = c.full ? "none" : "block";
-    signupBtn.onclick = () => { closeDetail(); openModal(c, t); };
+    renderDetail(c);
+    // Кейс берём из state в момент клика: между открытием подробностей и нажатием
+    // «Записаться» проходит время, за которое мест могло не остаться.
+    $("#d-signup").onclick = () => {
+      const fresh = caseFromState(detailCaseId) || c;
+      closeDetail();
+      openModal(fresh, state.tracks.find((x) => x.id === fresh.track));
+    };
     $("#detail-overlay").classList.add("open");
   }
-  function closeDetail() { $("#detail-overlay").classList.remove("open"); }
+  function closeDetail() {
+    detailCaseId = null;
+    $("#detail-overlay").classList.remove("open");
+  }
+
   $("#d-close").onclick = closeDetail;
   $("#d-close2").onclick = closeDetail;
   $("#detail-overlay").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeDetail(); });
+
+  // Содержимое открытых модалок рисуется один раз при клике и само по себе опрос
+  // не переживает: без этого кейс успевает заполниться, пока участник читает описание.
+  function refreshOpenModals() {
+    if (detailCaseId && $("#detail-overlay").classList.contains("open")) {
+      const c = caseFromState(detailCaseId);
+      if (c) renderDetail(c);
+    }
+    if (selectedCaseId && !signupDone && $("#overlay").classList.contains("open")) {
+      const c = caseFromState(selectedCaseId);
+      if (c) renderSignupForm(c);
+    }
+  }
 
   // Esc закрывает верхнюю из открытых модалок: подробности открываются поверх,
   // поэтому их проверяем первыми.
@@ -648,11 +710,10 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          caseId: selectedCase.id,
+          caseId: selectedCaseId,
           table: f.table.value,
           team: f.team.value,
           captain: f.captain.value,
-          contact: f.contact.value,
         }),
       });
       const j = await r.json();
@@ -660,13 +721,16 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
         // Запоминаем запись на устройстве: иначе подтверждение живёт 1.8 секунды
         // и после закрытия модалки от него не остаётся следа.
         mine = {
-          caseId: selectedCase.id,
+          caseId: selectedCaseId,
           caseTitle: j.caseTitle,
           team: j.team,
           table: Number.parseInt(f.table.value, 10),
         };
         try { localStorage.setItem(MINE_KEY, JSON.stringify(mine)); } catch (e) { /* приватный режим */ }
         renderMine();
+        // Команда, занявшая последнее место, увидела бы «мест больше нет» вместо
+        // подтверждения: опрос ниже вернёт кейс уже заполненным.
+        signupDone = true;
         msg.className = "msg ok";
         msg.textContent = "Готово! Команда записана на кейс «" + j.caseTitle + "».";
         setTimeout(closeModal, 1800);
@@ -678,7 +742,9 @@ footer { margin-top: 60px; color: var(--text-mute); font-size: 12px; text-align:
       msg.className = "msg err";
       msg.textContent = "Сеть недоступна, попробуйте ещё раз.";
     } finally {
-      btn.disabled = false; btn.textContent = "Записаться";
+      // После успеха кнопку не воскрешаем: модалка закроется сама, а повторный
+      // сабмит того же стола всё равно упрётся в «одна команда — один кейс».
+      btn.disabled = signupDone; btn.textContent = "Записаться";
       load();
     }
   });
